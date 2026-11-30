@@ -1,4 +1,4 @@
-name: "Player Search (PS) | Legacy fallback | 4-character name scan"
+name: "Bloxd Player Search (PS) | Legacy fallback | 4-character name scan"
 
 on:
   workflow_dispatch:
