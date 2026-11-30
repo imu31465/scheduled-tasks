@@ -26,7 +26,7 @@ hours. For example, the legacy PS enrichment cron at 01:37 UTC corresponds to
 ### Important: Player Search workflow ownership
 
 The current dedicated Player Search runner repository is
-[\`bloxd-player-search-tasks\`](https://github.com/imu31465/bloxd-player-search-tasks).
+[`bloxd-player-search-tasks`](https://github.com/imu31465/bloxd-player-search-tasks).
 The four Player Search workflows in this repository are retained historical /
 rollback copies; the dedicated repository is the place to inspect the current
 PS workflow definitions and their operational documentation.
