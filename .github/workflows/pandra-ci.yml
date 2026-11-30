@@ -1,4 +1,4 @@
-name: pandra-ci
+name: "Pandra | Cross-platform CI mirror (Linux + Windows)"
 
 # Mirror CI for the private Pandra repository (same suites as the
 # private .github/workflows/ci.yml, both OS).  Public runners are free
