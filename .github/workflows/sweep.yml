@@ -1,4 +1,4 @@
-name: "Player Search (PS) | Legacy fallback | Social profile sweep"
+name: "Bloxd Player Search (PS) | Legacy fallback | Social profile sweep"
 
 on:
   schedule:
