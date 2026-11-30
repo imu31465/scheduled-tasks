@@ -1,4 +1,4 @@
-name: pandra-b-budget
+name: "Pandra | Windows B1-B3 browser-budget measurements"
 
 # Mirror of the private Pandra repository's windows-b-budget.yml (manual
 # Windows B1-B3 measurement driver), running on free public runners so

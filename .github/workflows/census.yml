@@ -1,4 +1,4 @@
-name: census
+name: "Bloxd Player Search (PS) | Legacy fallback | Player ID census"
 
 on:
   schedule:

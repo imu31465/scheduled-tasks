@@ -1,4 +1,4 @@
-name: enrich
+name: "Bloxd Player Search (PS) | Legacy fallback | Full-profile enrichment"
 
 on:
   schedule:
