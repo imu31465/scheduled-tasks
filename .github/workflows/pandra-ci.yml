@@ -30,6 +30,10 @@ on:
         description: "Pandra ref to test (SHA or branch; empty = auto-detect main + open PRs)"
         required: false
         default: ""
+      run:
+        description: "Extra job to run on the requested ref (empty = auto-detect only)"
+        required: false
+        default: ""
   repository_dispatch:
     types: [pandra-ci]
 
@@ -243,3 +247,73 @@ jobs:
         run: |
           readarray -t shas < <(jq -r '.[]' <<< '${{ needs.detect.outputs.shas }}')
           bash scripts/pandra_mark.sh "${shas[@]}"
+
+  sessions:
+    if: github.event.inputs.run == 'sessions'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - name: Clone Pandra at the requested ref (read-only deploy key)
+        env: { PANDRA_DEPLOY_KEY: "${{ secrets.PANDRA_DEPLOY_KEY }}" }
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh && printf '%s\n' "$PANDRA_DEPLOY_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519 && ssh-keyscan -t ed25519 github.com >> ~/.ssh/known_hosts 2>/dev/null
+          git init src
+          git -C src fetch --depth 1 git@github.com:imu31465/Pandra.git "${{ github.event.inputs.ref }}"
+          git -C src checkout -q FETCH_HEAD && git -C src log -1 --oneline
+      - uses: actions/setup-node@v4
+        with: { node-version: "24.22.2" }
+      - name: Provision the pinned runtime and model, verifying both hashes
+        working-directory: ${{ github.workspace }}
+        run: |
+          set -euo pipefail
+          pins=src/m0/harness/researcher_ideation_20261218/session-runner/pins.json
+          asset=$(node -p "require('./' + process.argv[1]).runtime.assetUrl" "$pins")
+          runtimeSha=$(node -p "require('./' + process.argv[1]).runtime.assetSha256" "$pins")
+          modelUrl=$(node -p "require('./' + process.argv[1]).model.url" "$pins")
+          modelSha=$(node -p "require('./' + process.argv[1]).model.sha256" "$pins")
+          curl -fsSL "$asset" -o runtime.tar.gz
+          echo "$runtimeSha  runtime.tar.gz" | sha256sum -c -
+          tar -xzf runtime.tar.gz --strip-components=1 -C .
+          curl -fsSL "$modelUrl" -o model.gguf
+          echo "$modelSha  model.gguf" | sha256sum -c -
+      - name: Start llama-server and wait for /health
+        run: |
+          set -euo pipefail
+          ./llama-server -m model.gguf --host 127.0.0.1 --port 8080 -c 4096 -t 4 &
+          echo $! > server.pid
+          for i in $(seq 1 120); do curl -fsS http://127.0.0.1:8080/health >/dev/null && break; sleep 2; done
+          curl -fsS http://127.0.0.1:8080/health >/dev/null
+      - name: Run the sessions
+        run: node src/m0/harness/researcher_ideation_20261218/session-runner/run-sessions.mjs --protocol src/m0/harness/researcher_ideation_20261218/session-runner/protocol.json --base-url http://127.0.0.1:8080 --out results.json
+      - name: Stop the server
+        if: always()
+        run: kill "$(cat server.pid)" 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: pandra-sessions-${{ github.run_id }}, path: results.json, retention-days: 14 }
+
+  browser-legs:
+    if: github.event.inputs.run == 'browser-legs'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Clone Pandra at the requested ref (read-only deploy key)
+        env: { PANDRA_DEPLOY_KEY: "${{ secrets.PANDRA_DEPLOY_KEY }}" }
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh && printf '%s\n' "$PANDRA_DEPLOY_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519 && ssh-keyscan -t ed25519 github.com >> ~/.ssh/known_hosts 2>/dev/null
+          git init src
+          git -C src fetch --depth 1 git@github.com:imu31465/Pandra.git "${{ github.event.inputs.ref }}"
+          git -C src checkout -q FETCH_HEAD && git -C src log -1 --oneline
+      - name: Provision Chrome for Testing and the pinned manager, verifying hashes
+        run: bash src/m0/harness/m6_browser_automation/ci/provision.sh
+      - name: Leg (b) — the #1 form under the manager, one page
+        run: xvfb-run -a node src/m0/harness/m6_browser_automation/ci/run-tm-legb.mjs --out evidence-legb
+      - name: wasm-csp-policy — four policy values, five operations
+        run: xvfb-run -a node src/m0/harness/m6_browser_automation/ci/run-wasm-csp.mjs --out evidence-wasm
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: pandra-browser-legs-${{ github.run_id }}, path: "evidence-*", retention-days: 14 }
