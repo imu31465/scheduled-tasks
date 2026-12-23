@@ -269,24 +269,32 @@ jobs:
         run: |
           set -euo pipefail
           pins=src/m0/harness/researcher_ideation_20261218/session-runner/pins.json
-          asset=$(node -p "require('./' + process.argv[1]).runtime.assetUrl" "$pins")
-          runtimeSha=$(node -p "require('./' + process.argv[1]).runtime.assetSha256" "$pins")
-          modelUrl=$(node -p "require('./' + process.argv[1]).model.url" "$pins")
-          modelSha=$(node -p "require('./' + process.argv[1]).model.sha256" "$pins")
+          asset=$(jq -r .server.assetUrl "$pins")
+          runtimeSha=$(jq -r .server.assetSha256 "$pins")
+          modelUrl=$(jq -r .model.url "$pins")
+          modelSha=$(jq -r .model.sha256 "$pins")
+          binary=$(jq -r .server.binary "$pins")
           curl -fsSL "$asset" -o runtime.tar.gz
           echo "$runtimeSha  runtime.tar.gz" | sha256sum -c -
           tar -xzf runtime.tar.gz --strip-components=1 -C .
+          if [ ! -f "$binary" ]; then
+            echo "::error::pins.json server.binary is '$binary', which is not in the extracted archive"
+            tar -tzf runtime.tar.gz | head -20
+            exit 1
+          fi
+          chmod +x "$binary"
+          echo "SERVER_BIN=$binary" >> "$GITHUB_ENV"
           curl -fsSL "$modelUrl" -o model.gguf
           echo "$modelSha  model.gguf" | sha256sum -c -
-      - name: Start llama-server and wait for /health
+      - name: Start the pinned server binary and wait for /health
         run: |
           set -euo pipefail
-          ./llama-server -m model.gguf --host 127.0.0.1 --port 8080 -c 4096 -t 4 &
+          "$SERVER_BIN" -m model.gguf --host 127.0.0.1 --port 8080 -c 4096 -t 4 &
           echo $! > server.pid
           for i in $(seq 1 120); do curl -fsS http://127.0.0.1:8080/health >/dev/null && break; sleep 2; done
           curl -fsS http://127.0.0.1:8080/health >/dev/null
       - name: Run the sessions
-        run: node src/m0/harness/researcher_ideation_20261218/session-runner/run-sessions.mjs --protocol src/m0/harness/researcher_ideation_20261218/session-runner/protocol.json --base-url http://127.0.0.1:8080 --out results.json
+        run: node src/m0/harness/researcher_ideation_20261218/session-runner/run-sessions.mjs --protocol src/m0/harness/researcher_ideation_20261218/session-runner/protocol.json --server "http://127.0.0.1:8080" --out results.json
       - name: Stop the server
         if: always()
         run: kill "$(cat server.pid)" 2>/dev/null || true
