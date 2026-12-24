@@ -300,7 +300,7 @@ jobs:
         run: kill "$(cat server.pid)" 2>/dev/null || true
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: pandra-sessions-${{ github.run_id }}, path: results.json, retention-days: 14 }
+        with: { name: "pandra-sessions-${{ github.run_id }}", path: results.json, retention-days: 14 }
 
   browser-legs:
     if: github.event.inputs.run == 'browser-legs'
@@ -324,4 +324,4 @@ jobs:
         run: xvfb-run -a node src/m0/harness/m6_browser_automation/ci/run-wasm-csp.mjs --out evidence-wasm
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: pandra-browser-legs-${{ github.run_id }}, path: "evidence-*", retention-days: 14 }
+        with: { name:"pandra-browser-legs-${{ github.run_id }}", path: "evidence-*", retention-days: 14 }
