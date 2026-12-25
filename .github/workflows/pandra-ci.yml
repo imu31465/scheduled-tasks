@@ -39,6 +39,7 @@ on:
 
 permissions:
   contents: write # push the pandra-tested marker ledger
+  actions: read # download the dispatched runs' artifacts (evidence-publish)
 
 concurrency:
   group: pandra-ci
@@ -325,3 +326,55 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "pandra-browser-legs-${{ github.run_id }}", path: "evidence-*", retention-days: 14 }
+
+  evidence-publish:
+    if: github.event.inputs.run == 'evidence-publish'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Download the sessions evidence (#193, run-id 51686917879)
+        uses: actions/download-artifact@v4
+        with:
+          name: pandra-sessions-51686917879
+          run-id: 51686917879
+          path: download-sessions
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Download the browser-legs evidence (#194, run-id 51686961800)
+        uses: actions/download-artifact@v4
+        with:
+          name: pandra-browser-legs-51686961800
+          run-id: 51686961800
+          path: download-browser
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: List the downloaded files with byte size and SHA-256
+        run: |
+          set -euo pipefail
+          find download-sessions download-browser -type f | sort | while IFS= read -r file; do
+            echo "$(sha256sum "$file" | cut -d' ' -f1)  $(stat -c%s "$file")  $file"
+          done
+          test -f download-sessions/results.json
+          test -f download-browser/evidence-legb/evidence.json
+          test -f download-browser/evidence-wasm/evidence.json
+      - name: Push the two evidence trees to a new private Pandra branch
+        env:
+          PANDRA_DEPLOY_KEY: ${{ secrets.PANDRA_DEPLOY_KEY }}
+          PANDRA_REF: ${{ github.event.inputs.ref }}
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          printf '%s\n' "$PANDRA_DEPLOY_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan -t ed25519 github.com >> ~/.ssh/known_hosts 2>/dev/null
+          ref="${PANDRA_REF:-main}"
+          git init src
+          git -C src fetch --depth 1 git@github.com:imu31465/Pandra.git "$ref"
+          git -C src checkout -q FETCH_HEAD
+          git -C src log -1 --oneline
+          git -C src checkout -b evidence-51686917879
+          mkdir -p src/evidence-51686917879
+          cp -a download-sessions/results.json src/evidence-51686917879/results.json
+          cp -a download-browser/evidence-legb src/evidence-51686917879/evidence-legb
+          cp -a download-browser/evidence-wasm src/evidence-51686917879/evidence-wasm
+          git -C src add evidence-51686917879
+          git -C src -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "evidence: #193 sessions and #194 browser-legs at 8dcc1ad21a5efcaac922b24776c0955dc4dbe16a" -m "run=sessions https://github.com/imu31465/scheduled-tasks/actions/runs/51686917879" -m "run=browser-legs https://github.com/imu31465/scheduled-tasks/actions/runs/51686961800"
+          git -C src push git@github.com:imu31465/Pandra.git evidence-51686917879
